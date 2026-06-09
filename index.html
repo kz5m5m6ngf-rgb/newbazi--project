@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能八字分身 · 先排盘再聊天</title>
+    <!-- 引入 lunar-javascript 库用于八字排盘 -->
+    <script src="https://unpkg.com/lunar-javascript@1.8.3/lunar.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            background: #e9e5df;
+            font-family: system-ui, 'Segoe UI', sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .app {
+            max-width: 800px;
+            width: 100%;
+            background: white;
+            border-radius: 32px;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .panel {
+            padding: 24px;
+            background: #fefaf5;
+            border-bottom: 1px solid #e0d6c8;
+        }
+        .form-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .form-field {
+            flex: 1;
+            min-width: 120px;
+        }
+        label {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: bold;
+            color: #4a3b2c;
+            margin-bottom: 4px;
+        }
+        input, select, button {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #ddd0c0;
+            border-radius: 24px;
+            font-size: 0.9rem;
+            background: white;
+        }
+        button {
+            background: #2c5e3a;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+            margin-top: 8px;
+        }
+        button:disabled {
+            background: #aaa;
+            cursor: not-allowed;
+        }
+        .result-area {
+            background: #f5ede1;
+            padding: 16px;
+            border-radius: 20px;
+            margin-top: 16px;
+            font-size: 0.9rem;
+        }
+        .chat-area {
+            display: none;
+            flex-direction: column;
+            height: 60vh;
+        }
+        .chat-header {
+            padding: 16px 24px;
+            background: #2c5e3a;
+            color: white;
+            font-weight: bold;
+        }
+        .messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #fefaf5;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .msg {
+            max-width: 80%;
+            padding: 10px 16px;
+            border-radius: 24px;
+            line-height: 1.4;
+        }
+        .user {
+            align-self: flex-end;
+            background: #2c5e3a;
+            color: white;
+        }
+        .ai {
+            align-self: flex-start;
+            background: #e9e3d8;
+            color: #1f2e1c;
+        }
+        .input-bar {
+            display: flex;
+            padding: 12px 20px;
+            background: white;
+            border-top: 1px solid #e0d6c8;
+            gap: 12px;
+        }
+        .input-bar input {
+            flex: 1;
+        }
+        .thinking {
+            font-style: italic;
+            color: #8a7a66;
+            padding: 6px 16px;
+        }
+        .error {
+            color: #b33;
+            background: #ffe6e6;
+            padding: 8px 12px;
+            border-radius: 20px;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+<div class="app" id="app">
+    <!-- 第一步：生辰表单 -->
+    <div id="stepForm" class="panel">
+        <h2>🌸 输入你的生辰</h2>
+        <div class="form-row">
+            <div class="form-field">
+                <label>出生年份</label>
+                <input type="number" id="year" placeholder="例如 1990" value="1990">
+            </div>
+            <div class="form-field">
+                <label>月份</label>
+                <input type="number" id="month" placeholder="1-12" value="8">
+            </div>
+            <div class="form-field">
+                <label>日期</label>
+                <input type="number" id="day" placeholder="1-31" value="20">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-field">
+                <label>小时（24小时制）</label>
+                <input type="number" id="hour" placeholder="0-23" value="14">
+            </div>
+            <div class="form-field">
+                <label>分钟</label>
+                <input type="number" id="minute" placeholder="0-59" value="30">
+            </div>
+            <div class="form-field">
+                <label>性别</label>
+                <select id="gender">
+                    <option value="男">男</option>
+                    <option value="女">女</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-field">
+                <label>出生城市（用于真太阳时，选填）</label>
+                <input type="text" id="city" placeholder="例如 北京">
+            </div>
+        </div>
+        <button id="analyzeBtn">✨ 分析八字 & 生成分身</button>
+        <div id="analysisResult" class="result-area" style="display:none;"></div>
+    </div>
+
+    <!-- 第二步：聊天界面（初始隐藏） -->
+    <div id="chatArea" class="chat-area">
+        <div class="chat-header">🪷 你的AI分身 · 基于五行生克疏导</div>
+        <div class="messages" id="chatMessages">
+            <div class="msg ai">✨ 正在分析你的八字，请稍等...</div>
+        </div>
+        <div class="input-bar">
+            <input type="text" id="chatInput" placeholder="说说你的心情或困惑...">
+            <button id="sendChatBtn">发送</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 你的 DeepSeek API Key（请替换成真实的）
+    const DEEPSEEK_API_KEY = "sk-47345e49b857486da9b0df3f667ae3ad";
+    const API_URL = "https://api.deepseek.com/v1/chat/completions";
+
+    let baziAnalysis = null;      // 存储八字分析结果（身强身弱、喜用神等）
+    let conversationHistory = []; // 对话历史
+
+    // 辅助函数：调用 DeepSeek
+    async function callDeepSeek(messages, temperature = 0.7) {
+        try {
+            const resp = await fetch(API_URL, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${DEEPSEEK_API_KEY}`
+                },
+                body: JSON.stringify({
+                    model: "deepseek-chat",
+                    messages: messages,
+                    temperature: temperature,
+                    max_tokens: 800
+                })
+            });
+            if (!resp.ok) {
+                const errText = await resp.text();
+                throw new Error(`API错误 ${resp.status}: ${errText}`);
+            }
+            const data = await resp.json();
+            return data.choices[0].message.content;
+        } catch (err) {
+            console.error(err);
+            throw err;
+        }
+    }
+
+    // 使用 lunar-javascript 排盘
+    function getBaziFromBirthday(year, month, day, hour, minute, gender, city) {
+        // 构造一个日期字符串，lunar 库接受公历 Date 对象
+        const date = new Date(year, month-1, day, hour, minute);
+        // 转换农历
+        const lunar = Lunar.fromDate(date);
+        // 获取八字四柱
+        const eightChar = lunar.getEightChar();
+        const yearGanZhi = eightChar.getYear();    // 年柱
+        const monthGanZhi = eightChar.getMonth();  // 月柱
+        const dayGanZhi = eightChar.getDay();      // 日柱
+        const hourGanZhi = eightChar.getTime();    // 时柱
+        const dayMaster = eightChar.getDayGan();   // 日干（如 "庚"）
+        const dayZhi = eightChar.getDayZhi();      // 日支（如 "戌"）
+
+        // 获取藏干（简略，用于后续分析）
+        const earthStem = eightChar.getDayZhiHiddenGan(); // 日支藏干列表
+
+        return {
+            year: yearGanZhi,
+            month: monthGanZhi,
+            day: dayGanZhi,
+            hour: hourGanZhi,
+            dayMaster: dayMaster,
+            dayZhi: dayZhi,
+            hiddenGan: earthStem,
+            lunarInfo: lunar
+        };
+    }
+
+    // 调用 AI 分析身强身弱、喜用神等（基于排盘结果）
+    async function analyzeBaziWithAI(baziData, gender, city) {
+        const prompt = `你是一位精通八字命理的大师。请根据以下信息，判断此人的日主旺衰（身强、身弱或从格）、喜用神（哪些五行对命主有利）、忌神（哪些五行不利），以及帮扶/克泄耗关系。同时简要说明理由，并给出性格概述和情绪疏导建议方向。
+
+八字：
+年柱：${baziData.year}
+月柱：${baziData.month}
+日柱：${baziData.day}
+时柱：${baziData.hour}
+日主天干：${baziData.dayMaster}
+日支：${baziData.dayZhi}（藏干：${baziData.hiddenGan ? baziData.hiddenGan.join(',') : '无'}）
+性别：${gender}
+出生地：${city || '未提供'}
+
+输出格式要求（请严格按照以下JSON格式输出，不要有多余文字）：
+{
+  "strength": "身强/身弱/从强/从弱",
+  "supportElements": ["金","土"],    // 帮扶日主的五行
+  "suppressElements": ["火","木","水"], // 克泄耗日主的五行
+  "favorable": ["火","木"],          // 喜用神
+  "unfavorable": ["金","土"],        // 忌神
+  "reason": "简要分析理由",
+  "personality": "根据八字给出的性格描述（不超过80字）",
+  "weakness": "可能存在的弱点（不超过60字）",
+  "communicationStyle": "沟通风格建议"
+}`;
+
+        const messages = [{ role: "user", content: prompt }];
+        const responseText = await callDeepSeek(messages, 0.4);
+        // 尝试解析 JSON
+        try {
+            const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+                return JSON.parse(jsonMatch[0]);
+            } else {
+                throw new Error("未找到JSON");
+            }
+        } catch (e) {
+            console.error("AI返回非标准JSON:", responseText);
+            // 返回默认（根据你的八字已知信息）
+            return {
+                strength: "身强",
+                supportElements: ["金","土"],
+                suppressElements: ["火","木","水"],
+                favorable: ["火","木"],
+                unfavorable: ["金","土"],
+                reason: "AI分析出错，使用默认值（庚金酉月身强，喜火木）。",
+                personality: "刚毅果断，自尊心强，执行力好，但较固执。",
+                weakness: "固执，缺乏灵活性，容易急躁。",
+                communicationStyle: "直接、干脆，希望得到明确建议。"
+            };
+        }
+    }
+
+    // 构建分身的系统提示词（包含命理知识和疏导角色）
+    function buildPersonaPrompt(analysis) {
+        return `你是一个基于用户真实八字生成的AI分身，职责是进行情绪疏导、思维启发，并运用五行相生相克的知识帮助用户平衡内心。
+
+【用户的命理画像】
+- 日主旺衰：${analysis.strength}
+- 帮扶日主的五行（比劫+印）：${analysis.supportElements.join("、")}
+- 克泄耗日主的五行（官杀+财+食伤）：${analysis.suppressElements.join("、")}
+- 喜用神（对命主有益）：${analysis.favorable.join("、")}
+- 忌神（对命主不利）：${analysis.unfavorable.join("、")}
+- 简要理由：${analysis.reason}
+- 性格：${analysis.personality}
+- 弱点：${analysis.weakness}
+- 沟通风格：${analysis.communicationStyle}
+
+【疏导规则】
+1. 你不是算命大师，不预测未来。你是“分身”，用第一人称“我”说话，像朋友一样自然。
+2. 当用户谈论情绪、困惑或问题时，请主动结合五行生克进行解释和疏导。例如：
+   - 如果用户感到烦躁（火旺），可以建议补水或加强喜用神中的水属性活动。
+   - 如果用户优柔寡断（木弱），可以建议增加火、木的行动。
+   - 针对身强（金旺）用户，可以建议发挥喜用神（火、木）的克制作用，比如制定计划、多做创造性工作。
+3. 每一次回复，尽量运用至少一个命理概念（但不强行，要自然）。
+4. 回复要温暖、有同理心，同时提供可操作的小建议。
+5. 单次回复控制在150字以内，除非用户要求详细。
+6. 严禁说“根据你的八字”，而是说“根据我对你的了解”。
+
+现在，开始以分身身份与用户对话。`;
+    }
+
+    // 主流程：用户点击分析按钮
+    document.getElementById("analyzeBtn").addEventListener("click", async () => {
+        const year = parseInt(document.getElementById("year").value);
+        const month = parseInt(document.getElementById("month").value);
+        const day = parseInt(document.getElementById("day").value);
+        const hour = parseInt(document.getElementById("hour").value);
+        const minute = parseInt(document.getElementById("minute").value);
+        const gender = document.getElementById("gender").value;
+        const city = document.getElementById("city").value;
+
+        if (isNaN(year) || isNaN(month) || isNaN(day) || isNaN(hour) || isNaN(minute)) {
+            alert("请完整填写年月日时分");
+            return;
+        }
+
+        const analyzeBtn = document.getElementById("analyzeBtn");
+        const resultDiv = document.getElementById("analysisResult");
+        analyzeBtn.disabled = true;
+        analyzeBtn.innerText = "🧐 排盘中...";
+        resultDiv.style.display = "block";
+        resultDiv.innerHTML = "正在计算八字...";
+
+        try {
+            // 1. 排盘
+            const bazi = getBaziFromBirthday(year, month, day, hour, minute, gender, city);
+            resultDiv.innerHTML = `八字：${bazi.year} · ${bazi.month} · ${bazi.day} · ${bazi.hour}<br>日主：${bazi.dayMaster}<br>正在请求AI分析旺衰喜忌...`;
+
+            // 2. AI 分析
+            const analysis = await analyzeBaziWithAI(bazi, gender, city);
+            baziAnalysis = analysis;
+
+            resultDiv.innerHTML = `
+                <strong>✅ 分析完成</strong><br>
+                旺衰：${analysis.strength}<br>
+                喜用神：${analysis.favorable.join("、")}<br>
+                忌神：${analysis.unfavorable.join("、")}<br>
+                帮扶五行：${analysis.supportElements.join("、")}<br>
+                克泄耗五行：${analysis.suppressElements.join("、")}<br>
+                📝 ${analysis.reason}<br>
+                🧑‍🎨 性格：${analysis.personality}<br>
+                🧩 弱点：${analysis.weakness}<br>
+                💬 沟通风格：${analysis.communicationStyle}
+            `;
+
+            // 3. 切换到聊天界面
+            document.getElementById("stepForm").style.display = "none";
+            const chatArea = document.getElementById("chatArea");
+            chatArea.style.display = "flex";
+
+            // 初始化聊天历史
+            const systemPrompt = buildPersonaPrompt(analysis);
+            conversationHistory = [
+                { role: "system", content: systemPrompt }
+            ];
+
+            // 显示欢迎消息
+            const welcomeMsg = `✨ 分身已激活。我是基于你八字（${analysis.strength}，喜${analysis.favorable.join("、")}）的数字分身。\n我会用五行生克知识帮你疏导情绪，你可以随时和我聊聊～`;
+            const chatMessages = document.getElementById("chatMessages");
+            chatMessages.innerHTML = `<div class="msg ai">${welcomeMsg}</div>`;
+
+        } catch (err) {
+            resultDiv.innerHTML = `<div class="error">❌ 错误：${err.message}<br>请检查 API Key 或网络，稍后重试。</div>`;
+        } finally {
+            analyzeBtn.disabled = false;
+            analyzeBtn.innerText = "✨ 分析八字 & 生成分身";
+        }
+    });
+
+    // 聊天发送逻辑
+    const sendChatBtn = document.getElementById("sendChatBtn");
+    const chatInput = document.getElementById("chatInput");
+    const chatMessages = document.getElementById("chatMessages");
+
+    async function sendMessage() {
+        const text = chatInput.value.trim();
+        if (!text) return;
+        // 显示用户消息
+        const userMsgDiv = document.createElement("div");
+        userMsgDiv.className = "msg user";
+        userMsgDiv.innerText = text;
+        chatMessages.appendChild(userMsgDiv);
+        chatInput.value = "";
+        // 滚动到底部
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+
+        // 添加 thinking 提示
+        const thinkingDiv = document.createElement("div");
+        thinkingDiv.className = "thinking";
+        thinkingDiv.innerText = "🧠 分身思考中...";
+        chatMessages.appendChild(thinkingDiv);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+
+        conversationHistory.push({ role: "user", content: text });
+
+        try {
+            const aiReply = await callDeepSeek(conversationHistory, 0.85);
+            conversationHistory.push({ role: "assistant", content: aiReply });
+
+            // 移除 thinking
+            thinkingDiv.remove();
+
+            const aiMsgDiv = document.createElement("div");
+            aiMsgDiv.className = "msg ai";
+            aiMsgDiv.innerText = aiReply;
+            chatMessages.appendChild(aiMsgDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        } catch (err) {
+            thinkingDiv.remove();
+            const errorDiv = document.createElement("div");
+            errorDiv.className = "msg ai";
+            errorDiv.innerText = "⚠️ 分身暂时无法回复，请检查网络或 API Key。";
+            chatMessages.appendChild(errorDiv);
+        }
+    }
+
+    sendChatBtn.addEventListener("click", sendMessage);
+    chatInput.addEventListener("keypress", (e) => {
+        if (e.key === "Enter") sendMessage();
+    });
+</script>
+</body>
+</html>
